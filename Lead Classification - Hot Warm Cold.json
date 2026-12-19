@@ -1,0 +1,712 @@
+{
+  "name": "Lead Classification - Hot Warm Cold",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "options": {}
+      },
+      "id": "d588e6db-08cd-45b6-a6ff-25a5e62748ec",
+      "name": "Lead Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        176
+      ],
+      "webhookId": "aae3f9a1-e91e-4442-946d-6862e5fab32c"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize and score one incoming lead.\n// Critical fields: name, email, phone, and a valid non-negative numeric budget.\nconst raw = $json.body ?? $json;\nconst str = (v) => (v === null || v === undefined ? '' : String(v).trim());\nconst name = str(raw.name);\nconst email = str(raw.email).toLowerCase();\nconst phone = str(raw.phone);\nconst notes = str(raw.notes);\nconst budgetText = str(raw.budget).replace(/[,\\s₹$]/g, '');\nconst budget = budgetText === '' ? null : Number(budgetText);\nconst validBudget = budget !== null && Number.isFinite(budget) && budget >= 0;\nconst isComplete = Boolean(name && email && phone && validBudget);\nconst urgent = /\\b(urgent|immediate|asap|ready to buy|buy now)\\b/i.test(notes);\nlet score = 1;\nif (validBudget && budget > 50000) score += 5;\nelse if (validBudget && budget >= 10000) score += 3;\nif (urgent) score += 3;\nif (email.includes('@')) score += 1;\nif (phone.length >= 7) score += 1;\nscore = Math.min(10, score);\n\nlet category = 'Cold';\nif (isComplete) {\n  if ((validBudget && budget > 50000) || urgent) category = 'Hot';\n  else if (budget >= 10000 && budget <= 50000) category = 'Warm';\n  else category = 'Cold';\n}\n\nreturn [{\n  json: {\n    name, email, phone,\n    budget: validBudget ? budget : '',\n    notes,\n    Category: category,\n    Score: score,\n    IsComplete: isComplete,\n    ClassificationReason: !isComplete\n      ? 'Missing or invalid critical field(s)'\n      : urgent ? 'Urgency keyword in notes'\n      : budget > 50000 ? 'Budget above 50000'\n      : budget >= 10000 ? 'Budget between 10000 and 50000'\n      : 'Budget below 10000'\n  }\n}];"
+      },
+      "id": "9e32903e-100a-4246-83c8-5acd964cdbaf",
+      "name": "Normalize + Score + Classify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fbf2981b-5f15-4e89-8e65-eda2790e90e4",
+              "leftValue": "={{ $json.IsComplete }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d7791665-0c1b-4b23-95f9-0b5f686e83e8",
+      "name": "IF - Critical Fields Present",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "992e30c1-f129-4e35-99df-22804591d996",
+              "name": "Category",
+              "value": "Cold",
+              "type": "string"
+            },
+            {
+              "id": "530cc721-b63f-4982-9723-bd3c4e592682",
+              "name": "ClassificationReason",
+              "value": "Missing or invalid critical field(s)",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c831f310-1c1e-419c-9d29-57ecc7934c0c",
+      "name": "Force Cold - Invalid Lead",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        656,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.Category }}",
+                    "rightValue": "Hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.Category }}",
+                    "rightValue": "Warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.Category }}",
+                    "rightValue": "Cold",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cold"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f6dbd0b0-a987-43cf-a222-a8a20dca22c3",
+      "name": "Switch - Lead Category",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY",
+          "mode": "list",
+          "cachedResultName": "Lead management",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ $json.name }}",
+            "email": "={{ $json.email }}",
+            "phone": "={{ $json.phone }}",
+            "budget": "={{ $json.budget }}",
+            "notes": "={{ $json.notes }}",
+            "Category": "={{ $json.Category }}",
+            "Score": "={{ $('IF - Critical Fields Present').item.json.Score }}",
+            "IsComplete": "={{ $('IF - Critical Fields Present').item.json.IsComplete }}",
+            "ClassificationReason": "={{ $('IF - Critical Fields Present').item.json.ClassificationReason }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "IsComplete",
+              "displayName": "IsComplete",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ClassificationReason",
+              "displayName": "ClassificationReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "abbcbf80-a4ac-4923-9737-d6efa38762bf",
+      "name": "Google Sheets - Append Hot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "m7HYBdfcaHTublSo",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY",
+          "mode": "list",
+          "cachedResultName": "Lead management",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ $('IF - Critical Fields Present').item.json.name }}",
+            "email": "={{ $('IF - Critical Fields Present').item.json.email }}",
+            "phone": "={{ $('IF - Critical Fields Present').item.json.phone }}",
+            "budget": "={{ $('IF - Critical Fields Present').item.json.budget }}",
+            "notes": "={{ $('IF - Critical Fields Present').item.json.notes }}",
+            "Category": "={{ $('IF - Critical Fields Present').item.json.Category }}",
+            "Score": "={{ $('IF - Critical Fields Present').item.json.Score }}",
+            "IsComplete": "={{ $('IF - Critical Fields Present').item.json.IsComplete }}",
+            "ClassificationReason": "={{ $('IF - Critical Fields Present').item.json.ClassificationReason }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "IsComplete",
+              "displayName": "IsComplete",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ClassificationReason",
+              "displayName": "ClassificationReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "8e5469b8-dcdf-4422-b65e-d5bb83997400",
+      "name": "Google Sheets - Append Warm",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        176
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "m7HYBdfcaHTublSo",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY",
+          "mode": "list",
+          "cachedResultName": "Lead management",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vOhnXKjfqDnttAMWbJqY9LJLowvVupN78cEO4ciiAKY/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ $json.name }}",
+            "email": "={{ $json.email }}",
+            "phone": "={{ $json.phone }}",
+            "budget": "={{ $json.budget }}",
+            "notes": "={{ $json.notes }}",
+            "Category": "={{ $json.Category }}",
+            "Score": "={{ $json.Score }}",
+            "IsComplete": "={{ $json.IsComplete }}",
+            "ClassificationReason": "={{ $json.ClassificationReason }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "IsComplete",
+              "displayName": "IsComplete",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ClassificationReason",
+              "displayName": "ClassificationReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "4590d44a-a568-466e-97a5-0f6da3b1275e",
+      "name": "Google Sheets - Append Cold",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        368
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "m7HYBdfcaHTublSo",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "praneshhwork@gmail.com",
+        "subject": "Lead generation",
+        "message": "=🔥 *Hot lead detected*\\nName: {{$json.name}}\\nEmail: {{$json.email}}\\nPhone: {{$json.phone}}\\nBudget: {{$json.budget}}\\nScore: {{$json.Score}}/10\\nNotes: {{$json.notes}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1392,
+        0
+      ],
+      "id": "86b90cf4-5c52-4af6-8f80-766a1f852a69",
+      "name": "Send a message",
+      "webhookId": "5b6c228d-43e2-4906-ba1f-4711ada940e5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "2NNXWbI2rSm5cvIn",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Lead Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize + Score + Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + Score + Classify": {
+      "main": [
+        [
+          {
+            "node": "IF - Critical Fields Present",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Critical Fields Present": {
+      "main": [
+        [
+          {
+            "node": "Switch - Lead Category",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Force Cold - Invalid Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Force Cold - Invalid Lead": {
+      "main": [
+        [
+          {
+            "node": "Switch - Lead Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Lead Category": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Append Hot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets - Append Warm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets - Append Cold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Append Hot": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "083b63a5-ed63-4921-9469-3da73f8a1b56",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e605f19d96f2b29841820c358776327485a317a6b047d3223ac32ef37f11ea7d"
+  },
+  "nodeGroups": [],
+  "id": "3mpphqLdFQOwmaOJ",
+  "tags": []
+}
